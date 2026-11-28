@@ -1,0 +1,48 @@
+# Keeps the Streamlit app from going to sleep.
+# Streamlit Community Cloud puts an app to sleep after 12 hours with no visitors
+# (https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app).
+# Every 6 hours this opens the app in a headless browser, and if it is asleep,
+# clicks "Yes, get this app back up!".
+name: Keep Streamlit app awake
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # every 6 hours (UTC)
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+jobs:
+  visit-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.48.0
+          python -m playwright install --with-deps chromium
+      - name: Visit the app and wake it if asleep
+        env:
+          APP_URL: https://disability-insurance-analysis-dvnaysjguyafwa8dupmdeq.streamlit.app/
+        run: |
+          python - <<'EOF'
+          import os
+          from playwright.sync_api import sync_playwright
+
+          app_url = os.environ["APP_URL"]
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              page = browser.new_page()
+              page.goto(app_url, timeout=60_000)
+              page.wait_for_timeout(10_000)
+              wake_button = page.get_by_role("button", name="Yes, get this app back up!")
+              if wake_button.count() > 0:
+                  print("App was asleep: clicking the wake-up button")
+                  wake_button.click()
+                  page.wait_for_timeout(90_000)   # give it time to start
+              else:
+                  print("App was awake: this visit counts as traffic")
+                  page.wait_for_timeout(20_000)
+              browser.close()
+          EOF
